@@ -1,0 +1,6 @@
+target/
+data_kaggle/
+.venv/
+.venv_wsl/
+*.safetensors
+kaggle_index.txt

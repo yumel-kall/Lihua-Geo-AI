@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SatelitNet 3D — Earth Observation Studio</title>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <style>
+    :root {
+      --bg: #070a10;
+      --surface: rgba(13, 18, 28, 0.82);
+      --surface-solid: #0d121c;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(56, 189, 248, 0.35);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-bg: #0ea5e9;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --danger: #f87171;
+      --radius: 12px;
+      --blur: blur(16px);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* SCROLLBAR */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 99px; }
+
+    /* TOPBAR */
+    .topbar {
+      height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      padding: 0 16px; background: rgba(9, 13, 21, 0.92); backdrop-filter: var(--blur);
+      border-bottom: 1px solid var(--border); z-index: 20; flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 0.92rem; letter-spacing: -0.01em; white-space: nowrap; }
+    .brand-icon {
+      width: 28px; height: 28px; border-radius: 8px;
+      background: linear-gradient(135deg, #0284c7, #38bdf8);
+      display: grid; place-items: center; color: #fff;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
+    }
+    .brand span.sub { font-size: 0.72rem; color: var(--muted); font-weight: 500; border-left: 1px solid var(--border); padding-left: 10px; }
+
+    .search-wrap {
+      flex: 1; max-width: 480px; display: flex; align-items: center;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border);
+      border-radius: 9px; padding: 3px 4px 3px 12px; gap: 6px; transition: border-color 0.2s, background 0.2s;
+    }
+    .search-wrap:focus-within { border-color: var(--accent); background: rgba(255, 255, 255, 0.06); }
+    .search-wrap svg { color: var(--muted); flex-shrink: 0; }
+    .search-wrap input {
+      flex: 1; background: transparent; border: none; color: var(--text); font-size: 0.82rem; outline: none; min-width: 0;
+    }
+    .search-wrap input::placeholder { color: #64748b; }
+
+    .mode-switch {
+      display: flex; background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      border-radius: 9px; padding: 3px; gap: 2px;
+    }
+    .mode-btn {
+      background: transparent; color: var(--muted); border: none; padding: 5px 12px;
+      border-radius: 6px; font-size: 0.78rem; font-weight: 500; cursor: pointer; transition: 0.15s;
+    }
+    .mode-btn:hover { color: var(--text); }
+    .mode-btn.active { background: rgba(56, 189, 248, 0.16); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.28); }
+
+    /* BUTTONS */
+    button, .file-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      font-family: inherit; font-size: 0.78rem; font-weight: 500; border-radius: 7px;
+      padding: 6px 11px; border: 1px solid transparent; cursor: pointer; transition: 0.15s; white-space: nowrap;
+    }
+    .btn-primary { background: var(--accent-bg); color: #fff; }
+    .btn-primary:hover { background: #0284c7; }
+    .btn-soft { background: rgba(255,255,255,0.05); color: var(--text); border-color: var(--border); }
+    .btn-soft:hover { background: rgba(255,255,255,0.1); }
+    .btn-ghost { background: transparent; color: var(--muted); padding: 4px 6px; }
+    .btn-ghost:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+    .btn-success { background: rgba(52, 211, 153, 0.14); color: var(--success); border-color: rgba(52, 211, 153, 0.3); }
+    .btn-success:hover { background: rgba(52, 211, 153, 0.22); }
+    .btn-warn { background: rgba(251, 191, 36, 0.16); color: var(--warning); border-color: rgba(251, 191, 36, 0.35); }
+    .btn-accent-soft { background: rgba(56, 189, 248, 0.14); color: var(--accent); border-color: rgba(56, 189, 248, 0.3); }
+    .btn-accent-soft:hover { background: rgba(56, 189, 248, 0.22); }
+
+    /* VIEWS */
+    .view { flex: 1; position: relative; display: none; overflow: hidden; }
+    .view.active { display: flex; }
+
+    /* MAP VIEW */
+    #map { width: 100%; height: 100%; }
+
+    /* FLOATING PANELS */
+    .panel {
+      position: absolute; top: 14px; background: var(--surface); backdrop-filter: var(--blur);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); z-index: 10;
+      max-height: calc(100vh - 118px); overflow-y: auto;
+    }
+    .panel-left { left: 14px; width: 268px; }
+    .panel-right { right: 56px; width: 290px; display: none; }
+    .panel-right.show { display: block; }
+
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 14px; border-bottom: 1px solid var(--border);
+      font-size: 0.76rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+    }
+    .panel-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+    .panel-left.collapsed .panel-body { display: none; }
+    .panel-left.collapsed .panel-head { border-bottom: none; }
+
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 8px var(--success); display: inline-block; margin-right: 6px; }
+
+    .section-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+
+    /* SLIDERS */
+    .slider-row { display: flex; flex-direction: column; gap: 4px; }
+    .slider-row label { display: flex; justify-content: space-between; font-size: 0.76rem; color: #cbd5e1; }
+    .slider-row label span.val { font-family: ui-monospace, monospace; color: var(--accent); font-size: 0.74rem; }
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 4px;
+      background: rgba(255,255,255,0.12); border-radius: 99px; outline: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 13px; height: 13px;
+      border-radius: 50%; background: var(--accent); border: 2px solid #0d121c;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+    }
+
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .divider { height: 1px; background: var(--border); }
+
+    .loc-chip {
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 0.74rem; line-height: 1.45; color: var(--muted);
+    }
+    .loc-chip b { color: var(--text); font-weight: 600; }
+
+    /* METRICS */
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .stat-box {
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px;
+    }
+    .stat-box .k { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-box .v { font-size: 0.96rem; font-weight: 600; color: var(--text); margin-top: 2px; font-family: ui-monospace, monospace; }
+    .coord-list {
+      background: rgba(0,0,0,0.28); border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 10px; font-family: ui-monospace, monospace; font-size: 0.7rem; color: #94a3b8; line-height: 1.6;
+    }
+
+    /* FLOATING TELEMETRY PILL */
+    .telemetry-pill {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 14px; padding: 7px 16px;
+      background: var(--surface); backdrop-filter: var(--blur);
+      border: 1px solid var(--border); border-radius: 999px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4); z-index: 10;
+      font-family: ui-monospace, monospace; font-size: 0.73rem; color: var(--muted); white-space: nowrap;
+    }
+    .telemetry-pill b { color: var(--text); font-weight: 500; }
+    .telemetry-pill .sep { width: 1px; height: 12px; background: var(--border); }
+
+    /* MAPLIBRE CONTROL OVERRIDE */
+    .maplibregl-ctrl-group {
+      background: var(--surface) !important; backdrop-filter: var(--blur);
+      border: 1px solid var(--border) !important; border-radius: 10px !important; overflow: hidden;
+    }
+    .maplibregl-ctrl-group button { width: 32px !important; height: 32px !important; border-bottom: 1px solid var(--border) !important; }
+    .maplibregl-ctrl-icon { filter: invert(0.85); }
+    .maplibregl-ctrl-scale {
+      background: var(--surface) !important; color: var(--text) !important;
+      border-color: var(--muted) !important; border-radius: 4px; font-size: 0.68rem !important;
+    }
+
+    /* AI VIEW */
+    #aiView { flex-direction: column; padding: 12px 16px; overflow: hidden; gap: 10px; background: var(--bg); }
+    .ai-toolbar {
+      display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex-shrink: 0;
+      background: var(--surface-solid); padding: 8px 12px; border-radius: var(--radius); border: 1px solid var(--border);
+    }
+    select {
+      background: rgba(255,255,255,0.04); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 10px; border-radius: 7px; font-size: 0.78rem; max-width: 210px; outline: none;
+    }
+    .grid {
+      flex: 1; min-height: 0; display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 310px; gap: 12px;
+    }
+    @media (max-width: 980px) {
+      #aiView { overflow-y: auto; }
+      .grid { grid-template-columns: 1fr; flex: none; }
+      .brand span.sub { display: none; }
+      .panel-right { right: 14px; }
+    }
+    .card {
+      background: var(--surface-solid); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.76rem; color: var(--muted); font-weight: 600; letter-spacing: 0.02em; flex-shrink: 0; }
+    .viewport {
+      flex: 1; min-height: 0; position: relative; width: 100%; border-radius: 8px;
+      overflow: hidden; border: 1px solid var(--border); background: #020617;
+      display: grid; place-items: center;
+    }
+    canvas.map { max-width: 100%; max-height: 100%; aspect-ratio: 1 / 1; width: auto; height: 100%; display: block; cursor: crosshair; }
+    .smooth { image-rendering: auto; } .crisp { image-rendering: pixelated; }
+    .sub-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; font-size: 0.74rem; color: var(--muted); flex-shrink: 0; }
+    .leg-list { display: flex; flex-direction: column; gap: 7px; }
+    .leg-row {
+      display: flex; flex-direction: column; gap: 4px;
+      background: rgba(255,255,255,0.025); border: 1px solid var(--border);
+      padding: 6px 9px; border-radius: 7px; font-size: 0.75rem;
+    }
+    .leg-top { display: flex; justify-content: space-between; align-items: center; }
+    .leg-bar-bg { width: 100%; height: 4px; background: rgba(255,255,255,0.07); border-radius: 99px; overflow: hidden; }
+    .leg-bar-fill { height: 100%; border-radius: 99px; transition: width 0.25s ease; }
+    .swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; margin-right: 7px; }
+    #specCanvas { width: 100%; height: 145px; background: #04070d; border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; }
+    .idx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+    .idx-box { background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; font-family: ui-monospace, monospace; font-size: 0.72rem; }
+    .idx-box span { display: block; color: #64748b; font-size: 0.65rem; }
+    .status-bar {
+      flex-shrink: 0; background: var(--surface-solid); border: 1px solid var(--border);
+      padding: 7px 12px; border-radius: 8px; font-family: ui-monospace, monospace;
+      font-size: 0.74rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center;
+    }
+    .badge-ok { background: rgba(52,211,153,0.12); color: var(--success); border: 1px solid rgba(52,211,153,0.28); padding: 3px 9px; border-radius: 99px; font-size: 0.72rem; font-weight: 500; }
+    .stac-card { background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 9px; padding: 10px; font-size: 0.75rem; }
+    .stac-card img { width: 100%; border-radius: 6px; margin-top: 8px; border: 1px solid var(--border); display: block; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+      </div>
+      SatelitNet 3D
+      <span class="sub">Industrial GIS & Candle AI</span>
+    </div>
+
+    <div class="search-wrap">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input type="text" id="search_input" placeholder="Cari daerah (cth: Tebing Tinggi) atau koordinat (lat, lon)..." onkeydown="if(event.key==='Enter') searchLocation()" />
+      <button class="btn-primary" style="padding:5px 10px;" onclick="searchLocation()">Cari</button>
+      <button class="btn-soft" style="padding:5px 9px;" title="Gunakan Lokasi GPS" onclick="locateUser()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
+      </button>
+    </div>
+
+    <div class="mode-switch">
+      <button class="mode-btn active" id="tab3d" onclick="switchMode('3d')">3D Earth Live</button>
+      <button class="mode-btn" id="tabAi" onclick="switchMode('ai')">CNN Lab</button>
+    </div>
+  </header>
+
+  <!-- VIEW 1: 3D EARTH LIVE -->
+  <div class="view active" id="mapView">
+    <div id="map"></div>
+
+    <!-- LEFT CONTROL PANEL -->
+    <aside class="panel panel-left" id="leftPanel">
+      <div class="panel-head">
+        <span><span class="live-dot"></span>Kontrol 3D & AOI</span>
+        <button class="btn-ghost" onclick="toggleLeftPanel()" title="Lipat Panel" id="collapseBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg>
+        </button>
+      </div>
+      <div class="panel-body">
+        <div>
+          <div class="section-label">Kamera Satelit 3D</div>
+          <div class="slider-row" style="margin-bottom:8px;">
+            <label><span>Kemiringan (Pitch)</span><span class="val" id="pitch_val">55°</span></label>
+            <input type="range" id="pitch_rng" min="0" max="80" value="55" oninput="apply3DParams()" />
+          </div>
+          <div class="slider-row" style="margin-bottom:8px;">
+            <label><span>Rotasi (Bearing)</span><span class="val" id="bear_val">-20°</span></label>
+            <input type="range" id="bear_rng" min="-180" max="180" value="-20" oninput="apply3DParams()" />
+          </div>
+          <div class="slider-row" style="margin-bottom:10px;">
+            <label><span>Relief 3D (Exaggeration)</span><span class="val" id="exag_val">1.6×</span></label>
+            <input type="range" id="exag_rng" min="0" max="3.5" step="0.1" value="1.6" oninput="apply3DParams()" />
+          </div>
+          <div class="btn-grid">
+            <button class="btn-soft" id="orbit_btn" onclick="toggleOrbit()">Auto-Orbit</button>
+            <button class="btn-soft" onclick="resetNorth()">Reset Utara</button>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div>
+          <div class="section-label">
+            <span>Pemetaan Lahan (AOI)</span>
+            <span id="cal_step" style="color:var(--warning); font-family:monospace;">0/4</span>
+          </div>
+          <div class="btn-grid">
+            <button class="btn-primary" id="cal_btn" onclick="toggleCalibration()">4 Titik AOI</button>
+            <button class="btn-soft" onclick="resetCalibration()">Reset</button>
+          </div>
+        </div>
+
+        <div class="loc-chip" id="loc_info">
+          Lokasi: <b>Syiah Kuala, Banda Aceh</b><br>Klik peta untuk koordinat presisi.
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT INSPECTOR PANEL (AUTO-SHOW ON AOI LOCKED) -->
+    <aside class="panel panel-right" id="aoiPanel">
+      <div class="panel-head">
+        <span>Analisis Area (AOI)</span>
+        <button class="btn-ghost" onclick="document.getElementById('aoiPanel').classList.remove('show')" title="Tutup">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="panel-body">
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="k">Luas Area</div>
+            <div class="v" id="aoi_ha">-</div>
+          </div>
+          <div class="stat-box">
+            <div class="k">Keliling</div>
+            <div class="v" id="aoi_perim">-</div>
+          </div>
+        </div>
+        <div class="coord-list" id="aoi_coords"></div>
+        <div class="btn-grid">
+          <button class="btn-accent-soft" onclick="fetchLatestSentinel2()">Tarik Sentinel-2</button>
+          <button class="btn-success" onclick="exportCalGeoJSON()">Export GeoJSON</button>
+        </div>
+        <div id="stac_info"></div>
+      </div>
+    </aside>
+
+    <!-- FLOATING BOTTOM TELEMETRY PILL -->
+    <div class="telemetry-pill">
+      <span>LAT <b id="tel_lat">5.57360</b></span>
+      <span>LON <b id="tel_lon">95.36790</b></span>
+      <span class="sep"></span>
+      <span>Z <b id="tel_zoom">12.50</b></span>
+      <span>P <b id="tel_pitch">55°</b></span>
+      <span>B <b id="tel_bear">-20°</b></span>
+      <span class="sep"></span>
+      <span style="color:#64748b;">ESRI + AWS DEM</span>
+    </div>
+  </div>
+
+  <!-- VIEW 2: AI CNN LAB -->
+  <div class="view" id="aiView">
+    <div class="ai-toolbar">
+      <button class="btn-primary" onclick="loadMosaic()">Acak Mosaik (256×256)</button>
+      <button class="btn-success" onclick="retrainKaggle()">Latih Ulang CNN</button>
+      <select id="sample_select" onchange="loadSingleSample()">
+        <option value="">-- Pilih 1 Tile GeoTIFF --</option>
+      </select>
+      <button class="btn-accent-soft" id="engine_btn" onclick="toggleEngine()">Mode: Hybrid AI+Spectral</button>
+      <button class="btn-soft" onclick="toggleBand()"><span id="band_lbl">True Color (RGB)</span></button>
+      <button class="btn-soft" onclick="toggleSmooth()"><span id="smooth_lbl">Smooth</span></button>
+      <label class="file-btn btn-soft">
+        Upload .TIF
+        <input type="file" accept=".tif,.tiff" style="display:none" onchange="uploadTif(event)" />
+      </label>
+      <span id="dataset_badge" class="badge-ok" style="margin-left:auto;">Memuat...</span>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-head"><span>1. Citra Satelit Sentinel-2</span><span id="dim_lbl" style="color:var(--accent)">-</span></div>
+        <div class="viewport"><canvas id="satCanvas" class="map smooth"></canvas></div>
+        <div class="sub-bar"><span>Resolusi Spasial: 10m / px</span><span id="xy_lbl">X: -, Y: -</span></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>2. Segmentasi AI + Overlay</span><span id="ms_lbl" style="color:var(--success)">- ms</span></div>
+        <div class="viewport"><canvas id="aiCanvas" class="map smooth"></canvas></div>
+        <div class="sub-bar">
+          <span>Opasitas:</span>
+          <input type="range" id="alpha_rng" min="0" max="1" step="0.05" value="0.72" oninput="if(curData) drawMaps(curData)" style="flex:1" />
+          <span id="alpha_lbl">72%</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>3. Statistik Tutupan Lahan</span></div>
+        <div class="leg-list" id="legend"></div>
+        <div class="card-head" style="margin-top:16px;"><span>Reflektansi 13-Band Piksel</span></div>
+        <canvas id="specCanvas" width="260" height="120"></canvas>
+        <div class="idx-grid">
+          <div class="idx-box"><span>NDVI (Vegetasi)</span><b id="ndvi_val" style="color:var(--success)">-</b></div>
+          <div class="idx-box"><span>NDWI (Air)</span><b id="ndwi_val" style="color:var(--accent)">-</b></div>
+        </div>
+      </div>
+    </div>
+    <div class="status-bar" id="status_bar">Menyiapkan citra satelit asli...</div>
+  </div>
+
+  <script>
+    // ===================== MODE & PANEL =====================
+    let aiLoaded = false;
+    function switchMode(mode) {
+      document.getElementById('mapView').classList.toggle('active', mode === '3d');
+      document.getElementById('aiView').classList.toggle('active', mode === 'ai');
+      document.getElementById('tab3d').classList.toggle('active', mode === '3d');
+      document.getElementById('tabAi').classList.toggle('active', mode === 'ai');
+      const sw = document.querySelector('.search-wrap');
+      if (sw) sw.style.visibility = mode === '3d' ? 'visible' : 'hidden';
+      if (mode === '3d' && map) setTimeout(() => map.resize(), 80);
+      if (mode === 'ai' && !aiLoaded) { aiLoaded = true; initInfo(); loadMosaic(); }
+    }
+    function toggleLeftPanel() {
+      const p = document.getElementById('leftPanel');
+      p.classList.toggle('collapsed');
+      document.getElementById('collapseBtn').style.transform = p.classList.contains('collapsed') ? 'rotate(180deg)' : '';
+    }
+
+    // ===================== 3D MAP =====================
+    const DEFAULT_CENTER = [95.3679, 5.5736];
+    const map = new maplibregl.Map({
+      container: 'map',
+      center: DEFAULT_CENTER,
+      zoom: 12.5,
+      pitch: 55,
+      bearing: -20,
+      maxPitch: 85,
+      style: {
+        version: 8,
+        sources: {
+          satellite: {
+            type: 'raster',
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+            tileSize: 256,
+            attribution: 'ESRI World Imagery'
+          },
+          labels: {
+            type: 'raster',
+            tiles: ['https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+            tileSize: 256
+          },
+          terrainSource: {
+            type: 'raster-dem',
+            tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            encoding: 'terrarium',
+            maxzoom: 15
+          }
+        },
+        layers: [
+          { id: 'satellite-layer', type: 'raster', source: 'satellite', minzoom: 0, maxzoom: 19 },
+          { id: 'labels-layer', type: 'raster', source: 'labels', minzoom: 0, maxzoom: 19 }
+        ],
+        terrain: { source: 'terrainSource', exaggeration: 1.6 },
+        sky: { 'sky-color': '#08111f', 'horizon-color': '#182b44', 'fog-color': '#0a0f18', 'horizon-fog-blend': 0.5 }
+      }
+    });
+
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+    map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
+
+    let marker = new maplibregl.Marker({ color: '#38bdf8' }).setLngLat(DEFAULT_CENTER).addTo(map);
+    let orbitTimer = null;
+
+    function updateTelemetry(lat, lon) {
+      document.getElementById('tel_lat').innerText = lat.toFixed(5);
+      document.getElementById('tel_lon').innerText = lon.toFixed(5);
+      document.getElementById('tel_zoom').innerText = map.getZoom().toFixed(2);
+      document.getElementById('tel_pitch').innerText = `${Math.round(map.getPitch())}°`;
+      document.getElementById('tel_bear').innerText = `${Math.round(map.getBearing())}°`;
+    }
+
+    map.on('move', () => {
+      const c = map.getCenter();
+      updateTelemetry(c.lat, c.lng);
+      document.getElementById('pitch_rng').value = Math.round(map.getPitch());
+      document.getElementById('pitch_val').innerText = `${Math.round(map.getPitch())}°`;
+      document.getElementById('bear_rng').value = Math.round(map.getBearing());
+      document.getElementById('bear_val').innerText = `${Math.round(map.getBearing())}°`;
+    });
+
+    // ===================== 4-POINT AOI CALIBRATION =====================
+    let calMode = false;
+    let calPoints = [];
+    let calMarkers = [];
+
+    function initCalLayer() {
+      if (map.getSource('cal-aoi')) return;
+      map.addSource('cal-aoi', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'cal-aoi-fill', type: 'fill', source: 'cal-aoi', paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.22 } });
+      map.addLayer({ id: 'cal-aoi-line', type: 'line', source: 'cal-aoi', paint: { 'line-color': '#38bdf8', 'line-width': 2.2, 'line-dasharray': [2, 1.5] } });
+    }
+    map.on('load', initCalLayer);
+
+    function toggleCalibration() {
+      calMode = !calMode;
+      const btn = document.getElementById('cal_btn');
+      if (calMode) {
+        if (calPoints.length === 4) resetCalibration();
+        btn.innerText = 'Batal Pilih';
+        btn.className = 'btn-warn';
+        map.getCanvas().style.cursor = 'crosshair';
+        document.getElementById('loc_info').innerHTML =
+          `<b style="color:var(--warning)">Mode Kalibrasi Aktif</b><br>Klik titik ke-${calPoints.length + 1} dari 4 sudut lahan.`;
+      } else {
+        btn.innerText = '4 Titik AOI';
+        btn.className = 'btn-primary';
+        map.getCanvas().style.cursor = '';
+      }
+    }
+
+    function resetCalibration() {
+      calPoints = [];
+      calMarkers.forEach(m => m.remove());
+      calMarkers = [];
+      clearStacOverlay();
+      document.getElementById('cal_step').innerText = '0/4';
+      document.getElementById('aoiPanel').classList.remove('show');
+      document.getElementById('stac_info').innerHTML = '';
+      if (map.getSource('cal-aoi')) map.getSource('cal-aoi').setData({ type: 'FeatureCollection', features: [] });
+    }
+
+    function haversineDist(p1, p2) {
+      const R = 6371000, toRad = d => d * Math.PI / 180;
+      const dLat = toRad(p2[1] - p1[1]), dLon = toRad(p2[0] - p1[0]);
+      const a = Math.sin(dLat/2)**2 + Math.cos(toRad(p1[1])) * Math.cos(toRad(p2[1])) * Math.sin(dLon/2)**2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function polygonAreaSqM(pts) {
+      const R = 6378137, toRad = d => d * Math.PI / 180;
+      let area = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const p1 = pts[i], p2 = pts[(i + 1) % pts.length];
+        area += (toRad(p2[0] - p1[0])) * (2 + Math.sin(toRad(p1[1])) + Math.sin(toRad(p2[1])));
+      }
+      return Math.abs(area * R * R / 2);
+    }
+
+    function updateCalPolygon() {
+      initCalLayer();
+      const features = [];
+      if (calPoints.length >= 3) {
+        features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...calPoints, calPoints[0]]] } });
+      } else if (calPoints.length === 2) {
+        features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: calPoints } });
+      }
+      map.getSource('cal-aoi').setData({ type: 'FeatureCollection', features });
+    }
+
+    function clearStacOverlay() {
+      if (map.getLayer('s2-overlay-layer')) map.removeLayer('s2-overlay-layer');
+      if (map.getSource('s2-overlay')) map.removeSource('s2-overlay');
+    }
+
+    function applyStacOverlay(imgUrl, bbox) {
+      clearStacOverlay();
+      const [minX, minY, maxX, maxY] = bbox;
+      map.addSource('s2-overlay', {
+        type: 'image', url: imgUrl,
+        coordinates: [[minX, maxY], [maxX, maxY], [maxX, minY], [minX, minY]]
+      });
+      map.addLayer({ id: 's2-overlay-layer', type: 'raster', source: 's2-overlay', paint: { 'raster-opacity': 0.85 } }, 'labels-layer');
+    }
+
+    async function fetchLatestSentinel2() {
+      const box = document.getElementById('stac_info');
+      if (calPoints.length < 4) return;
+      const lons = calPoints.map(p => p[0]), lats = calPoints.map(p => p[1]);
+      const bbox = [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
+
+      box.innerHTML = '<div class="stac-card" style="color:var(--muted);">Mencari citra Sentinel-2 L2A terbaru...</div>';
+      try {
+        const res = await fetch('https://earth-search.aws.element84.com/v1/search', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            collections: ['sentinel-2-l2a'], bbox, limit: 5,
+            query: { 'eo:cloud_cover': { lt: 40 } },
+            sortby: [{ field: 'properties.datetime', direction: 'desc' }]
+          })
+        });
+        const data = await res.json();
+        if (!data.features || data.features.length === 0) {
+          box.innerHTML = '<div class="stac-card" style="color:var(--warning);">Belum ada citra minim awan (&lt;40%) di area ini.</div>';
+          return;
+        }
+        const item = data.features[0];
+        const dt = item.properties.datetime ? item.properties.datetime.slice(0, 10) : '-';
+        const cloud = item.properties['eo:cloud_cover'] !== undefined ? item.properties['eo:cloud_cover'].toFixed(1) : '-';
+        const thumb = item.assets?.thumbnail?.href || null;
+        const visualTif = item.assets?.visual?.href || null;
+        const itemBbox = item.bbox || bbox;
+
+        let out = `<div class="stac-card">` +
+          `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">` +
+          `<b style="color:var(--accent);">Sentinel-2 L2A</b><span class="badge-ok" style="padding:1px 7px;font-size:0.68rem;">${dt}</span></div>` +
+          `<div style="color:var(--muted);">Tutupan Awan: <b style="color:var(--text);">${cloud}%</b></div>` +
+          `<div style="color:#64748b;font-size:0.66rem;word-break:break-all;margin-top:2px;">${item.id}</div>`;
+        if (thumb) {
+          out += `<img src="${thumb}" alt="Preview Sentinel-2" />`;
+          out += `<div class="btn-grid" style="margin-top:8px;">` +
+                 `<button class="btn-soft" style="font-size:0.72rem;" onclick="applyStacOverlay('${thumb}', [${itemBbox.join(',')}])">Overlay Peta</button>` +
+                 `<button class="btn-soft" style="font-size:0.72rem;" onclick="clearStacOverlay()">Hapus Layer</button></div>`;
+        }
+        if (visualTif) {
+          out += `<a href="${visualTif}" target="_blank" style="display:block;text-align:center;color:var(--success);margin-top:8px;font-size:0.72rem;text-decoration:none;">Unduh GeoTIFF Visual (COG) &rarr;</a>`;
+        }
+        out += `</div>`;
+        box.innerHTML = out;
+      } catch (err) {
+        box.innerHTML = `<div class="stac-card" style="color:var(--danger);">Gagal mengambil data STAC: ${err.message}</div>`;
+      }
+    }
+
+    function exportCalGeoJSON() {
+      if (calPoints.length < 4) return;
+      const geojson = {
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
+          properties: { name: 'AOI_4_Titik_Kalibrasi', area_m2: Math.round(polygonAreaSqM(calPoints)) },
+          geometry: { type: 'Polygon', coordinates: [[...calPoints, calPoints[0]]] }
+        }]
+      };
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(geojson, null, 2)], { type: 'application/json' }));
+      a.download = 'kalibrasi_lahan_4_titik.geojson';
+      a.click();
+    }
+
+    map.on('click', (e) => {
+      const { lng, lat } = e.lngLat;
+      if (!calMode) {
+        marker.setLngLat([lng, lat]);
+        updateTelemetry(lat, lng);
+        document.getElementById('loc_info').innerHTML = `Titik dipilih:<br><b>${lat.toFixed(5)}, ${lng.toFixed(5)}</b>`;
+        return;
+      }
+      if (calPoints.length >= 4) return;
+      const pt = [lng, lat];
+      calPoints.push(pt);
+
+      const el = document.createElement('div');
+      el.style.cssText = 'background:#0ea5e9;color:#fff;font-weight:700;font-size:10px;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.5);';
+      el.innerText = `P${calPoints.length}`;
+      calMarkers.push(new maplibregl.Marker({ element: el }).setLngLat(pt).addTo(map));
+
+      document.getElementById('cal_step').innerText = `${calPoints.length}/4`;
+      updateCalPolygon();
+
+      if (calPoints.length < 4) {
+        document.getElementById('loc_info').innerHTML =
+          `<b style="color:var(--warning)">Titik P${calPoints.length} terkunci</b><br>Klik titik ke-${calPoints.length + 1} di peta.`;
+      } else {
+        toggleCalibration();
+        const areaSqM = polygonAreaSqM(calPoints);
+        const areaHa = areaSqM / 10000;
+        let perim = 0;
+        for (let i = 0; i < 4; i++) perim += haversineDist(calPoints[i], calPoints[(i + 1) % 4]);
+
+        document.getElementById('aoi_ha').innerText = `${areaHa.toFixed(2)} Ha`;
+        document.getElementById('aoi_perim').innerText = perim >= 1000 ? `${(perim/1000).toFixed(2)} km` : `${Math.round(perim)} m`;
+        document.getElementById('aoi_coords').innerHTML = calPoints.map((p, i) => `P${i+1}: ${p[1].toFixed(5)}, ${p[0].toFixed(5)}`).join('<br>');
+        document.getElementById('aoiPanel').classList.add('show');
+        document.getElementById('loc_info').innerHTML = `<b style="color:var(--success)">AOI Terkunci</b><br>${Math.round(areaSqM).toLocaleString()} m² (${areaHa.toFixed(3)} Ha)`;
+      }
+    });
+
+    function apply3DParams() {
+      const p = parseFloat(document.getElementById('pitch_rng').value);
+      const b = parseFloat(document.getElementById('bear_rng').value);
+      const ex = parseFloat(document.getElementById('exag_rng').value);
+      document.getElementById('pitch_val').innerText = `${p}°`;
+      document.getElementById('bear_val').innerText = `${b}°`;
+      document.getElementById('exag_val').innerText = `${ex.toFixed(1)}×`;
+      map.setPitch(p);
+      map.setBearing(b);
+      if (map.getTerrain()) map.setTerrain({ source: 'terrainSource', exaggeration: ex });
+    }
+
+    function resetNorth() {
+      if (orbitTimer) toggleOrbit();
+      map.easeTo({ bearing: 0, pitch: 55, duration: 800 });
+    }
+
+    function toggleOrbit() {
+      const btn = document.getElementById('orbit_btn');
+      if (orbitTimer) {
+        cancelAnimationFrame(orbitTimer); orbitTimer = null;
+        btn.innerText = 'Auto-Orbit'; btn.className = 'btn-soft';
+        return;
+      }
+      btn.innerText = 'Stop Orbit'; btn.className = 'btn-accent-soft';
+      (function step() { map.setBearing((map.getBearing() + 0.16) % 360); orbitTimer = requestAnimationFrame(step); })();
+    }
+
+    function flyToLocation(lat, lon, label, zoom = 14) {
+      marker.setLngLat([lon, lat]);
+      map.flyTo({ center: [lon, lat], zoom, pitch: 58, speed: 1.4, curve: 1.4, essential: true });
+      document.getElementById('loc_info').innerHTML = `Lokasi: <b>${label}</b><br>${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    }
+
+    function locateUser() {
+      const info = document.getElementById('loc_info');
+      if (!navigator.geolocation) { info.innerText = 'Browser tidak mendukung GPS.'; return; }
+      info.innerText = 'Mengambil koordinat GPS...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => flyToLocation(pos.coords.latitude, pos.coords.longitude, `GPS (±${Math.round(pos.coords.accuracy)}m)`, 15),
+        () => flyToLocation(DEFAULT_CENTER[1], DEFAULT_CENTER[0], 'Syiah Kuala, Aceh', 13.5),
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+
+    async function searchLocation() {
+      const q = document.getElementById('search_input').value.trim();
+      const info = document.getElementById('loc_info');
+      if (!q) return;
+      const m = q.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
+      if (m) {
+        const lat = parseFloat(m[1]), lon = parseFloat(m[2]);
+        if (lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+          flyToLocation(lat, lon, 'Koordinat Kustom', 14.5); return;
+        }
+      }
+      info.innerText = `Mencari "${q}"...`;
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'id' } });
+        const data = await res.json();
+        if (!data?.length) { info.innerHTML = `<span style="color:var(--danger)">"${q}" tidak ditemukan.</span>`; return; }
+        flyToLocation(parseFloat(data[0].lat), parseFloat(data[0].lon), data[0].display_name.split(',').slice(0, 3).join(', '), 13.5);
+      } catch {
+        info.innerHTML = `<span style="color:var(--danger)">Gagal terhubung ke pencarian.</span>`;
+      }
+    }
+
+    // ===================== AI CNN LAB =====================
+    const CLASSES = [
+      { name: "Hutan Lebat", color: [22, 163, 74] },
+      { name: "Perairan", color: [37, 99, 235] },
+      { name: "Pemukiman", color: [239, 68, 68] },
+      { name: "Pertanian", color: [234, 179, 8] },
+      { name: "Lahan Terbuka", color: [217, 119, 6] }
+    ];
+    let curData = null, falseColor = false, smooth = true, useHybrid = true;
+
+    function toggleEngine() {
+      useHybrid = !useHybrid;
+      const btn = document.getElementById('engine_btn');
+      btn.innerText = useHybrid ? 'Mode: Hybrid AI+Spectral' : 'Mode: Raw CNN (EuroSAT)';
+      btn.className = useHybrid ? 'btn-accent-soft' : 'btn-soft';
+      if (curData) drawMaps(curData);
+    }
+
+    function getDisplayPredictions(data) {
+      if (!useHybrid) return data.predictions;
+      const { width, height, rgb, ndvi_map, ndwi_map } = data;
+      const out = new Array(width * height);
+      for (let i = 0; i < width * height; i++) {
+        const r = rgb[i*3] / 255, g = rgb[i*3+1] / 255, b = rgb[i*3+2] / 255;
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+        const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+        const ndvi = ndvi_map[i] ?? 0;
+        const ndwi = ndwi_map[i] ?? 0;
+
+        if (ndwi > 0.18 || (b > r + 0.05 && lum < 0.35)) {
+          out[i] = 1; // Perairan
+        } else if (ndvi > 0.38 && lum < 0.32) {
+          out[i] = 0; // Hutan Lebat
+        } else if (g > r + 0.03 && g > b + 0.02 && lum < 0.28) {
+          out[i] = 0; // Hutan Lebat (kanopi gelap)
+        } else if (ndvi > 0.20 || (g > r && g > b + 0.02)) {
+          out[i] = 3; // Pertanian / Vegetasi
+        } else if (sat < 0.18 && lum > 0.36) {
+          out[i] = 2; // Pemukiman / Area Terbangun
+        } else {
+          out[i] = 4; // Lahan Terbuka
+        }
+      }
+      return out;
+    }
+
+    function toggleBand() {
+      falseColor = !falseColor;
+      document.getElementById('band_lbl').innerText = falseColor ? "False Color (NIR)" : "True Color (RGB)";
+      if (curData) drawMaps(curData);
+    }
+    function toggleSmooth() {
+      smooth = !smooth;
+      document.getElementById('smooth_lbl').innerText = smooth ? "Smooth" : "Pixel";
+      ['satCanvas', 'aiCanvas'].forEach(id => {
+        document.getElementById(id).classList.toggle('smooth', smooth);
+        document.getElementById(id).classList.toggle('crisp', !smooth);
+      });
+    }
+    async function initInfo() {
+      const res = await fetch('/api/kaggle-info');
+      const info = await res.json();
+      document.getElementById('dataset_badge').innerText = `${info.total_files.toLocaleString()} GeoTIFF`;
+      document.getElementById('sample_select').innerHTML =
+        '<option value="">-- Pilih 1 Tile GeoTIFF --</option>' +
+        info.samples.map(s => `<option value="${s}">${s.split('/').slice(-2).join('/')}</option>`).join('');
+    }
+    async function loadMosaic() {
+      document.getElementById('status_bar').innerText = "Merakit mosaik 256×256 Sentinel-2...";
+      const res = await fetch('/api/mosaic');
+      curData = await res.json(); drawMaps(curData);
+      document.getElementById('status_bar').innerText = `Selesai (${curData.width}×${curData.height} px) dalam ${curData.elapsed_ms.toFixed(1)} ms.`;
+    }
+    async function loadSingleSample() {
+      const path = document.getElementById('sample_select').value;
+      if (!path) return;
+      const res = await fetch('/api/kaggle-scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) });
+      if (res.ok) { curData = await res.json(); drawMaps(curData); }
+    }
+    async function retrainKaggle() {
+      const st = document.getElementById('status_bar');
+      st.innerText = "Melatih ulang SatelitNet CNN...";
+      const res = await fetch('/api/retrain', { method: 'POST' });
+      const data = await res.json();
+      st.innerText = data.ok ? `Selesai ${data.sec.toFixed(1)}s | Akurasi: ${data.accuracy.toFixed(1)}%` : `Error: ${data.message}`;
+      if (data.ok) loadMosaic();
+    }
+    async function uploadTif(e) {
+      const file = e.target.files[0]; if (!file) return;
+      const res = await fetch('/api/scan-tif', { method: 'POST', body: await file.arrayBuffer() });
+      if (res.ok) { curData = await res.json(); drawMaps(curData); }
+    }
+    function drawMaps(data) {
+      const { width, height, rgb, nir_false, predictions, elapsed_ms } = data;
+      const alpha = parseFloat(document.getElementById('alpha_rng').value);
+      document.getElementById('alpha_lbl').innerText = `${Math.round(alpha * 100)}%`;
+      document.getElementById('dim_lbl').innerText = `${width}×${height} px (${data.bands} band)`;
+      document.getElementById('ms_lbl').innerText = `${elapsed_ms.toFixed(1)} ms`;
+      const satC = document.getElementById('satCanvas'), aiC = document.getElementById('aiCanvas');
+      satC.width = aiC.width = width; satC.height = aiC.height = height;
+      const satCtx = satC.getContext('2d'), aiCtx = aiC.getContext('2d');
+      const satImg = satCtx.createImageData(width, height), aiImg = aiCtx.createImageData(width, height);
+      const activePreds = getDisplayPredictions(data);
+      const src = falseColor ? nir_false : rgb, counts = [0,0,0,0,0];
+      for (let i = 0; i < width * height; i++) {
+        const sr = src[i*3], sg = src[i*3+1], sb = src[i*3+2];
+        satImg.data[i*4]=sr; satImg.data[i*4+1]=sg; satImg.data[i*4+2]=sb; satImg.data[i*4+3]=255;
+        const cls = activePreds[i]; counts[cls]++; const c = CLASSES[cls].color;
+        aiImg.data[i*4]=Math.round(sr*(1-alpha)+c[0]*alpha);
+        aiImg.data[i*4+1]=Math.round(sg*(1-alpha)+c[1]*alpha);
+        aiImg.data[i*4+2]=Math.round(sb*(1-alpha)+c[2]*alpha);
+        aiImg.data[i*4+3]=255;
+      }
+      satCtx.putImageData(satImg, 0, 0); aiCtx.putImageData(aiImg, 0, 0);
+      const total = width * height;
+      document.getElementById('legend').innerHTML = CLASSES.map((c, idx) => {
+        const pct = ((counts[idx]/total)*100).toFixed(1);
+        const col = `rgb(${c.color.join(',')})`;
+        return `<div class="leg-row">
+          <div class="leg-top"><span><span class="swatch" style="background:${col}"></span>${c.name}</span><b>${pct}%</b></div>
+          <div class="leg-bar-bg"><div class="leg-bar-fill" style="width:${pct}%;background:${col}"></div></div>
+        </div>`;
+      }).join('');
+    }
+    function drawSpectrum(bands) {
+      const c = document.getElementById('specCanvas'), ctx = c.getContext('2d');
+      const W = c.width, H = c.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+      ctx.lineWidth = 1;
+      for (let g = 1; g <= 3; g++) {
+        const gy = 10 + ((H - 30) / 4) * g;
+        ctx.beginPath(); ctx.moveTo(8, gy); ctx.lineTo(W - 8, gy); ctx.stroke();
+      }
+      const pts = bands.map((v, i) => ({
+        x: 12 + (i / (bands.length - 1)) * (W - 24),
+        y: H - 20 - Math.min(1, Math.max(0, v)) * (H - 32)
+      }));
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.beginPath(); ctx.moveTo(pts[0].x, H - 20);
+      pts.forEach(p => ctx.lineTo(p.x, p.y));
+      ctx.lineTo(pts[pts.length - 1].x, H - 20); ctx.closePath(); ctx.fill();
+
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath();
+      pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+      ctx.stroke();
+
+      ctx.fillStyle = '#64748b'; ctx.font = '9px monospace';
+      ['B1','B4','B8','B12'].forEach((lbl, k) => {
+        const lx = 10 + (k / 3) * (W - 34);
+        ctx.fillText(lbl, lx, H - 6);
+      });
+    }
+    function onHover(e) {
+      if (!curData) return;
+      const rect = e.target.getBoundingClientRect();
+      const x = Math.floor(((e.clientX - rect.left) / rect.width) * curData.width);
+      const y = Math.floor(((e.clientY - rect.top) / rect.height) * curData.height);
+      if (x < 0 || y < 0 || x >= curData.width || y >= curData.height) return;
+      const idx = y * curData.width + x;
+      const activePreds = getDisplayPredictions(curData);
+      document.getElementById('xy_lbl').innerText = `X: ${x}, Y: ${y}`;
+      document.getElementById('ndvi_val').innerText = curData.ndvi_map[idx].toFixed(3);
+      document.getElementById('ndwi_val').innerText = curData.ndwi_map[idx].toFixed(3);
+      const clsName = CLASSES[activePreds[idx]].name.toUpperCase();
+      document.getElementById('status_bar').innerText =
+        `Piksel (${x}, ${y}) → ${clsName} | Mode: ${useHybrid ? 'Hybrid AI+Spectral' : 'Raw CNN'}`;
+      if (curData.spectra && curData.spectra[idx]) drawSpectrum(curData.spectra[idx]);
+    }
+    document.getElementById('satCanvas').addEventListener('mousemove', onHover);
+    document.getElementById('aiCanvas').addEventListener('mousemove', onHover);
+  </script>
+</body>
+</html>
